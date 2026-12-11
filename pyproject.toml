@@ -22,6 +22,7 @@ dependencies = [
     "jq>=1.6.0",
     "jmespath>=1.0.1",
     "jinja2>=3.1.0",
+    "markdown-it-py>=4.0.0",
     "arazzo-runner>=0.1.4",
     "platformdirs>=4.0.0",
     "lunr>=0.8.1",
@@ -57,7 +58,7 @@ include = ["equinix_docs_mcp_server*"]
 version = {file = "version"}
 
 [tool.setuptools.package-data]
-equinix_docs_mcp_server = ["data/config/*.yaml", "data/overlays/*.yaml"]
+equinix_docs_mcp_server = ["data/USAGE.md", "data/config/*.yaml", "data/overlays/*.yaml"]
 
 [tool.ruff]
 # The target version comes from project.requires-python

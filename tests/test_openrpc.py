@@ -1,6 +1,7 @@
 """Tests for the OpenRPC export of the MCP tool catalog."""
 
 import json
+import re
 
 import pytest
 from test_main import make_server
@@ -10,7 +11,10 @@ from equinix_docs_mcp_server.openrpc import (
     HOIST_MIN_CHARS,
     build_openrpc_document,
     collect_tools,
+    heading_id,
     render_html,
+    render_markdown,
+    usage_guide,
 )
 
 
@@ -233,6 +237,56 @@ def test_render_html_escapes_descriptions():
 
     assert "<script>alert(1)</script>" not in page
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+
+
+def test_document_leads_with_the_usage_guide():
+    doc = build_openrpc_document([], families=[])
+
+    description = doc["info"]["description"]
+    assert description == usage_guide()
+    assert not description.startswith("<!--")
+    assert "## Credentials" in description
+    assert "tools/call" in description
+
+
+def test_usage_guide_links_resolve_on_the_published_page():
+    """Links in the guide must be absolute or point at one of its headings."""
+    guide = usage_guide()
+    headings = {
+        heading_id(h.replace("`", ""))
+        for h in re.findall(r"^#+ (.*)$", guide, re.MULTILINE)
+    }
+    for target in re.findall(r"\]\(([^)\s]+)\)", guide):
+        if target.startswith("#"):
+            assert target[1:] in headings, target
+        else:
+            assert re.match(r"https?://", target), target
+
+
+def test_render_markdown_ids_headings_and_escapes_html():
+    html, toc = render_markdown(
+        "## Rate Limits, and `Sunsets`\n\n### Sub\n\n<b>raw</b>\n\n"
+        "| a | b |\n|---|---|\n| 1 | 2 |\n"
+    )
+
+    assert '<h2 id="rate-limits-and-sunsets">' in html
+    assert '<h3 id="sub">' in html
+    assert toc == [("rate-limits-and-sunsets", "Rate Limits, and `Sunsets`")]
+    assert "<b>raw</b>" not in html
+    assert "<table>" in html
+
+
+def test_render_html_shows_the_guide_before_the_tools():
+    doc = build_openrpc_document(
+        [tool("search", {"type": "object", "properties": {}}, tags=["docs"])],
+        families=[],
+    )
+
+    page = render_html(doc)
+
+    assert '<h2 id="credentials">' in page
+    assert 'href="#credentials"' in page
+    assert page.index('id="usage"') < page.index('id="group-docs"')
 
 
 @pytest.mark.asyncio
