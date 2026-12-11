@@ -29,7 +29,7 @@ apis:
             "**Total:** " + (.data | length | tostring) + " metros"
           end)
     specs:
-      - url: "https://docs.equinix.com/api-catalog/network-edgev1/openapi.yaml"
+      - url: "https://docs.equinix.com/api-catalog/networkedgev1/openapi.yaml"
         overlay: "overlays/network-edge.yaml"
 
   # Fabric API

@@ -92,7 +92,7 @@ def test_uncataloged_families():
 def test_configured_slugs_maps_to_families():
     config = Config.load()
     slugs = configured_slugs(config)
-    assert slugs.get("network-edgev1") == "network-edge"
+    assert slugs.get("networkedgev1") == "network-edge"
     assert slugs.get("fabricv4") == "fabric"
     assert slugs.get("workvisitv1") == "workvisit"
 

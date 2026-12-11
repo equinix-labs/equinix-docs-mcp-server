@@ -302,7 +302,7 @@ info:
   version: 2.0.0
 sourceDescriptions:
   - name: ne
-    url: https://docs.equinix.com/api-catalog/network-edgev1/openapi.yaml
+    url: https://docs.equinix.com/api-catalog/networkedgev1/openapi.yaml
     type: openapi
 workflows:
   - workflowId: list_ne_metros
