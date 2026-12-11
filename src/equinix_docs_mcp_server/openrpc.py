@@ -4,6 +4,9 @@ MCP is itself JSON-RPC: every tool is invoked as ``tools/call`` with
 ``{"name": <tool>, "arguments": {...}}``. The OpenRPC document models each
 tool as a method whose by-name params are the tool arguments, so the catalog
 can be rendered by OpenRPC tooling and published as human-readable docs.
+The document's ``info.description`` is the packaged usage guide
+(``data/USAGE.md``), so the published page leads with how to install and use
+the server before the tool reference.
 
 Tool input/output schemas each carry their own ``$defs``. Those are hoisted
 into shared ``components.schemas`` so the thousands of repeated definitions
@@ -16,12 +19,14 @@ import html
 import json
 import logging
 import re
+from importlib import resources
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from fastmcp import Client
 from jinja2 import Environment, select_autoescape
+from markdown_it import MarkdownIt
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +60,16 @@ def _package_version() -> str:
         return version("equinix-docs-mcp-server")
     except PackageNotFoundError:
         return "0.0.0"
+
+
+_LEADING_COMMENT = re.compile(r"\A\s*<!--.*?-->\s*", re.DOTALL)
+
+
+def usage_guide() -> str:
+    """The packaged usage guide, without its leading maintainer comment."""
+    path = resources.files("equinix_docs_mcp_server").joinpath("data/USAGE.md")
+    text = path.read_text(encoding="utf-8")
+    return _LEADING_COMMENT.sub("", text, count=1).strip()
 
 
 def _local_defs(schema: Dict[str, Any]) -> Dict[str, Any]:
@@ -418,17 +433,7 @@ def build_openrpc_document(
         "info": {
             "title": title,
             "version": _package_version(),
-            "description": (
-                "MCP tools exposed by equinix-docs-mcp-server, described as "
-                "OpenRPC methods. Each method is an MCP tool: call it with the "
-                'JSON-RPC request `tools/call` and params `{"name": '
-                '"<method>", "arguments": {<params>}}`. API tools are '
-                "generated from the Equinix OpenAPI specs and named "
-                "`<family>_<operationId>`; by default the server lists only "
-                "the docs tools plus `search_tools`/`get_tool_schema`/"
-                "`call_tool`, and the API tools documented here are reached "
-                "through them."
-            ),
+            "description": usage_guide(),
             "license": {
                 "name": "MIT",
                 "url": "https://github.com/equinix-labs/equinix-docs-mcp-server/blob/main/LICENSE",
@@ -528,6 +533,8 @@ nav { position:sticky; top:0; height:100vh; overflow:auto; padding:16px;
   border-right:1px solid var(--line); }
 nav input { width:100%; padding:6px 8px; margin-bottom:12px; font:inherit;
   border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+nav h3 { margin:16px 0 4px; font-size:12px; text-transform:uppercase;
+  letter-spacing:.04em; color:var(--muted); }
 nav ul { list-style:none; margin:0; padding:0; }
 nav li a { display:flex; justify-content:space-between; padding:2px 0; text-decoration:none; }
 nav li span { color:var(--muted); }
@@ -548,6 +555,10 @@ table { border-collapse:collapse; width:100%; margin:8px 0; }
 th, td { text-align:left; border-bottom:1px solid var(--line); padding:4px 8px; vertical-align:top; }
 td.desc { color:var(--muted); }
 .desc-block { white-space:pre-wrap; }
+section.usage { border-bottom:1px solid var(--line); padding-bottom:16px; }
+section.usage h2 { border-bottom:1px solid var(--line); padding-bottom:4px; margin-top:32px; }
+section.usage pre { max-height:none; }
+section.usage :not(pre) > code { background:var(--card); padding:1px 4px; border-radius:4px; }
 @media (max-width:800px) { .layout { display:block; }
   nav { position:static; height:auto; border-right:0; border-bottom:1px solid var(--line); }
   main { padding:16px; } }
@@ -557,6 +568,14 @@ td.desc { color:var(--muted); }
 <div class="layout">
 <nav>
   <input id="filter" type="search" placeholder="Filter {{ doc.methods|length }} tools…" aria-label="Filter tools">
+  {% if usage_toc %}<h3>Guide</h3>
+  <ul>
+  {% for anchor, title in usage_toc %}
+    <li><a href="#{{ anchor }}">{{ title }}</a></li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+  <h3>Tools</h3>
   <ul>
   {% for group, methods in groups %}
     <li><a href="#group-{{ group }}">{{ group }} <span>{{ methods|length }}</span></a></li>
@@ -567,9 +586,11 @@ td.desc { color:var(--muted); }
 <main>
 <header>
   <h1>{{ doc.info.title }} <small>v{{ doc.info.version }}</small></h1>
-  <p>{{ doc.info.description }}</p>
   <p>Generated from <a href="openrpc.json">openrpc.json</a> (OpenRPC {{ doc.openrpc }}).</p>
 </header>
+<section class="usage" id="usage">
+{{ usage_html|safe }}
+</section>
 {% for group, methods in groups %}
 <section class="group" id="group-{{ group }}">
 <h2>{{ group }}</h2>
@@ -627,6 +648,30 @@ document.getElementById("filter").addEventListener("input", function (e) {
 """
 
 
+def heading_id(text: str) -> str:
+    """GitHub-style anchor for a heading: lowercase, punctuation dropped."""
+    return re.sub(r"[^\w\- ]", "", text.lower()).strip().replace(" ", "-")
+
+
+def render_markdown(text: str) -> Tuple[str, List[Tuple[str, str]]]:
+    """Render CommonMark (plus tables) to HTML, with ids on every heading.
+
+    Raw HTML in the source is escaped, not passed through. Returns the HTML
+    and the (id, title) of each level-2 heading, for the page's navigation.
+    """
+    md = MarkdownIt("commonmark", {"html": False}).enable("table")
+    tokens = md.parse(text)
+    toc: List[Tuple[str, str]] = []
+    for index, token in enumerate(tokens):
+        if token.type == "heading_open":
+            title = tokens[index + 1].content
+            anchor = heading_id(title.replace("`", ""))
+            token.attrSet("id", anchor)
+            if token.tag == "h2":
+                toc.append((anchor, title))
+    return md.renderer.render(tokens, md.options, {}), toc
+
+
 def render_html(doc: Dict[str, Any]) -> str:
     """Render an OpenRPC document as a single self-contained HTML page."""
     groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -644,10 +689,14 @@ def render_html(doc: Dict[str, Any]) -> str:
             "required": [p["name"] for p in method["params"] if p.get("required")],
         }
 
+    usage_html, usage_toc = render_markdown(doc["info"].get("description", ""))
+
     env = Environment(autoescape=select_autoescape(default=True))
     template = env.from_string(_TEMPLATE)
     return template.render(
         doc=doc,
+        usage_html=usage_html,
+        usage_toc=usage_toc,
         groups=ordered,
         schema_html=_schema_html,
         type_label=_type_label,

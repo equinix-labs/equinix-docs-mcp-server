@@ -43,45 +43,15 @@ This reads the [RFC 9727](https://www.rfc-editor.org/rfc/rfc9727) API catalog th
 
 ## Quick Start
 
-### Credentials
+The **[usage guide](https://equinix-labs.github.io/equinix-docs-mcp-server/)** covers credentials, installing, adding the server to Claude Code and VS Code, environment variables and the tools the server provides. The tool reference for every generated API tool follows the guide on the same page. The guide's source is [`src/equinix_docs_mcp_server/data/USAGE.md`](src/equinix_docs_mcp_server/data/USAGE.md).
 
-API tools need Equinix OAuth2 client credentials (a client ID and secret). The simplest setup is to configure them once for the [Equinix CLI](https://github.com/equinix/cli); the server reads the same config file, so no credential environment variables are needed anywhere below.
-
-1. Install the CLI with Homebrew, or download a binary from the [releases page](https://github.com/equinix/cli/releases/latest):
-
-   ```bash
-   brew tap equinix/homebrew-tap
-   brew install equinix
-   ```
-
-2. Put your credentials in `~/.config/equinix/equinix.yaml`:
-
-   ```yaml
-   equinix_client_id: your_client_id
-   equinix_client_secret: your_client_secret
-   ```
-
-3. Check that they work, for example with `equinix api /fabric/v4/ports`.
-
-Documentation search works without credentials. To pass credentials as environment variables instead, see [Configuration](#configuration).
-
-### Installation
-
-The server is published on [PyPI](https://pypi.org/project/equinix-docs-mcp-server/). With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run it directly (uv fetches a suitable Python automatically):
+In short: documentation tools work without credentials. API tools need Equinix OAuth2 client credentials, which the server reads from the [Equinix CLI](https://github.com/equinix/cli) config file (`~/.config/equinix/equinix.yaml`) or from `EQUINIX_API_CLIENTID` and `EQUINIX_API_CLIENTSECRET`. With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, add the server to Claude Code with:
 
 ```bash
-uvx --system-certs equinix-docs-mcp-server
+claude mcp add --transport stdio equinix -- uvx --system-certs equinix-docs-mcp-server
 ```
 
-`--system-certs` makes uv trust your operating system's certificate store, which you need behind a proxy that inspects TLS. If your package index holds back or blocks recently published releases, uv may pick a version it then can't download. In that case, also pass `--exclude-newer` so uv only considers releases older than a cutoff, for example `uvx --system-certs --exclude-newer "3 days" equinix-docs-mcp-server`, or set `exclude-newer` in your [uv configuration](https://docs.astral.sh/uv/reference/settings/#exclude-newer). The same flags work in the MCP client configurations below.
-
-To run the latest unreleased code from `main` instead, use `uvx --system-certs --from git+https://github.com/equinix-labs/equinix-docs-mcp-server equinix-docs-mcp-server`.
-
-The bundled API/docs configuration ships inside the package, and caches are written to your user cache directory (override with the `EQUINIX_MCP_CACHE_DIR` environment variable). Pass `--config path/to/apis.yaml` to use a custom configuration.
-
-Equivalent alternatives: `pipx run equinix-docs-mcp-server`, or `pip install equinix-docs-mcp-server` (Python 3.13+) followed by `equinix-docs-mcp-server`.
-
-### Developer installation
+## Developer installation
 
 To work on this project, clone it and install editable:
 
@@ -92,130 +62,6 @@ pip install -e '.[dev]'
 ```
 
 The packaged configuration lives at `src/equinix_docs_mcp_server/data/config/apis.yaml` (with overlays alongside in `data/overlays/`), so with an editable install your edits there take effect directly.
-
-## Adding the MCP Server to Claude Code
-
-With credentials in the Equinix CLI config file:
-
-```bash
-claude mcp add --transport stdio equinix -- uvx --system-certs equinix-docs-mcp-server
-```
-
-Add `--scope project` to share the configuration with the team via a `.mcp.json` file; each person's credentials stay in their own config file.
-
-Without the CLI config file, pass the credentials with `--env`:
-
-```bash
-claude mcp add --env EQUINIX_API_CLIENTID=your_client_id \
-  --env EQUINIX_API_CLIENTSECRET=your_client_secret \
-  --transport stdio equinix \
-  -- uvx --system-certs equinix-docs-mcp-server
-```
-
-Keep `--env` out of project-scoped configurations so secrets stay out of the committed file. Note the flag ordering: another option (here `--transport stdio`) must sit between the last `--env` and the server name, or the CLI parses the name as another KEY=value pair.
-
-For more details, see the [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp).
-
-## Adding the MCP Server to VS Code
-
-With credentials in the Equinix CLI config file, add the server with a single command (the JSON is one server object, with the name inline):
-
-```bash
-code --add-mcp '{"name":"equinix","type":"stdio","command":"uvx","args":["--system-certs","equinix-docs-mcp-server"]}'
-```
-
-Without the CLI config file, create a `.vscode/mcp.json` in your workspace that prompts for credentials on first use:
-
-```json
-{
-  "servers": {
-    "equinix": {
-      "type": "stdio",
-      "command": "uvx",
-      "args": [
-        "--system-certs",
-        "equinix-docs-mcp-server"
-      ],
-      "env": {
-        "EQUINIX_API_CLIENTID": "${input:equinix-client-id}",
-        "EQUINIX_API_CLIENTSECRET": "${input:equinix-client-secret}"
-      }
-    }
-  },
-  "inputs": [
-    {
-      "type": "promptString",
-      "id": "equinix-client-id",
-      "description": "Equinix Client ID",
-      "password": true
-    },
-    {
-      "type": "promptString",
-      "id": "equinix-client-secret",
-      "description": "Equinix Client Secret",
-      "password": true
-    }
-  ]
-}
-```
-
-For more details, see the [VS Code MCP Server documentation](https://code.visualstudio.com/docs/agent-customization/mcp-servers).
-
-## Usage
-
-### Configuration
-
-The server reads credentials from the Equinix CLI config file (`~/.config/equinix/equinix.yaml`, keys `equinix_client_id` and `equinix_client_secret`; see [Credentials](#credentials)) or from environment variables, which take priority over the file:
-
-```bash
-# OAuth2 Client Credentials
-export EQUINIX_API_CLIENTID="your_client_id"
-export EQUINIX_API_CLIENTSECRET="your_client_secret"
-```
-
-These are the names the [Equinix Terraform provider](https://github.com/equinix/terraform-provider-equinix) and the Equinix SDKs use. The earlier `EQUINIX_CLIENT_ID` and `EQUINIX_CLIENT_SECRET` still work but are deprecated, and the server logs a warning when it falls back to them.
-
-#### API Endpoint
-
-Requests and token requests go to `https://api.equinix.com`. To use another environment, such as a test environment or a mock server, set `EQUINIX_API_ENDPOINT`, as with the Terraform provider:
-
-```bash
-export EQUINIX_API_ENDPOINT="https://mockapi.example.com"
-```
-
-This replaces the `api.equinix.com` host for every API family and for the token URL (`$EQUINIX_API_ENDPOINT/oauth2/v1/token`). Families served from their own hosts, such as `access.eqix.equinix.com`, keep them. The generated tool catalog and `--export-openrpc` output still document the production URLs.
-
-#### API Spec Fetching
-
-The server uses cached API specifications by default for faster startup. Use `--update-specs` to force fetching fresh specs from remote sources.
-
-```bash
-equinix-docs-mcp-server --update-specs # --config path/to/custom/config.yaml
-```
-
-#### Rate Limits, Deprecations and Sunsets
-
-API requests that get HTTP 429 (or 408) are sent again after the wait the `Retry-After` header asks for, or a short backoff without one. A 502, 503 or 504 is retried only for `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE`, since a `POST` or `PATCH` may already have been applied. All waits for one request share a small budget, so a tool call doesn't hold up the agent for long. When the budget runs out, the tool error says whether the request was applied and when to retry.
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `EQUINIX_MCP_RETRY_MAX` | `5` | Retries per request; `0` turns retrying off |
-| `EQUINIX_MCP_RETRY_WAIT` | `15` | Seconds all waits for one request may add up to |
-
-When an API response carries `Deprecation` or `Sunset` headers, the tool result gets a notice with the dates and any successor `Link`. The notice is given in full once per API family, and in one line on later calls. An error from an endpoint past its sunset says it appears to be retired. Operations marked `deprecated` in their OpenAPI spec say so in their tool description and have a `deprecated` tag.
-
-#### Workflow Runs
-
-Workflow tools (see [Defining Arazzo Workflows](#defining-arazzo-workflows-experimental)) run in a worker thread, so a long workflow doesn't hold up other tool calls. Their requests behave like the API tools': each gets the server's OAuth token, a 401 fetches a new token and resends once, 429/408 and gateway errors are retried under the same rules and `EQUINIX_MCP_RETRY_*` budget, deprecation notices are added to the result, and each request times out after 30 seconds.
-
-A step that fails, by not meeting its `successCriteria` or by its request failing, makes the tool call an error that names the step. A `retry` failure action waits `retryAfter` seconds and reruns the step up to `retryLimit` times. A whole run has a time limit. Once it passes, no further requests are sent and the error names the step the run stopped at. Requests from earlier steps may already have been applied.
-
-Only read-only workflows are registered by default: every step, including those in `forEach` loops, must call a `GET`, `HEAD` or `OPTIONS` operation, or a `POST` that the API tools also treat as a read (an operationId starting with a verb such as `search` or `get`, or a path ending in `/search` or `/validate`). A workflow with any other step, or with a step whose operation can't be found in its `sourceDescriptions`, is skipped with a warning in the log. Read-only workflow tools are annotated `readOnlyHint: true`.
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `EQUINIX_MCP_WORKFLOW_TIMEOUT` | `60` | Seconds one workflow run may take; `0` turns the limit off |
-| `EQUINIX_MCP_ALLOW_WRITE_WORKFLOWS` | unset | Set to `1` to also register workflows that change resources |
 
 ## Server Configuration
 
@@ -250,27 +96,9 @@ Overlay files in the `overlays/` directory normalize API specifications before p
 - Add consistent tagging
 - Handle API-specific quirks
 
-## Available MCP Tools
+## Tool Catalog Reference (OpenRPC)
 
-The server exposes MCP tools for:
-
-1. **API Operations**: Dynamic tools generated per API family from its OpenAPI specification, named `<family>_<operationId>` (e.g. `fabric_searchConnections`, `network-edge_getMetros`). With the default `--tool-catalog search`, these are hidden from `tools/list` and reached through:
-   - `search_tools` - Find API tools by natural-language query. Each match is a short entry: name, title, access (read-only, write or destructive), a one-paragraph summary, required parameters with types, and optional parameter names. Results run about 4-6K characters for 15 matches.
-   - `get_tool_schema` - Return one tool's full definition, with every parameter's description and examples. Pass `output_schema: true` to include the response schema, for example to write a `call_api_filtered` query.
-   - `call_tool` - Execute a discovered tool by name
-   - `call_api_filtered` - Run an API tool and return only what a [JMESPath](https://jmespath.org/specification.html) query selects from its response, rendered as YAML. Use it when a full response would be too large, for example `data[].{code: code, name: name}` on `fabric_getMetros`.
-2. **Documentation**: 
-   - `search` - Full-text search documentation using indexed content (OpenAI MCP compatible)
-   - `fetch` - Fetch full markdown content of a documentation page by URL (OpenAI MCP compatible)
-   - `list_docs` - List documentation pages by product section, optionally filtered by keywords
-   - `find_docs` - Find documentation pages by title, section and description, ranked with BM25
-3. **Workflows (Arazzo)**:
-   - Tools prefixed with `workflow__` run multi-step workflows defined in [Arazzo](https://spec.openapis.org/arazzo/latest.html) files, for example `workflow__list_ne_metros`.
-   - `arazzo_list_workflows` and `arazzo_describe_workflow` list the loaded workflows and describe one.
-
-### Tool Catalog Reference (OpenRPC)
-
-The complete tool catalog, including every generated API tool, is published at <https://equinix-labs.github.io/equinix-docs-mcp-server/> as a browsable single-page reference, with the [OpenRPC](https://open-rpc.org/) document it is rendered from at [`openrpc.json`](https://equinix-labs.github.io/equinix-docs-mcp-server/openrpc.json). Each OpenRPC method is one MCP tool: its by-name params are the tool arguments, sent over MCP as `tools/call` with `{"name": "<method>", "arguments": {...}}`.
+The complete tool catalog, including every generated API tool, is published at <https://equinix-labs.github.io/equinix-docs-mcp-server/> as a browsable single-page reference, after the usage guide, with the [OpenRPC](https://open-rpc.org/) document it is rendered from at [`openrpc.json`](https://equinix-labs.github.io/equinix-docs-mcp-server/openrpc.json). Each OpenRPC method is one MCP tool: its by-name params are the tool arguments, sent over MCP as `tools/call` with `{"name": "<method>", "arguments": {...}}`.
 
 The *OpenRPC Docs* workflow generates and lints the catalog on every pull request and uploads it as the `openrpc-docs` artifact. Pushes to `main`, a weekly run (to pick up upstream API spec changes) and manual runs also deploy it to GitHub Pages. The generated files are not committed.
 
@@ -283,7 +111,7 @@ npx @redocly/cli lint site/openrpc.json         # optional validation
 
 Then open `site/index.html` in a browser. `site/` is git-ignored.
 
-### Defining Arazzo Workflows (Experimental)
+## Defining Arazzo Workflows (Experimental)
 
 Workflows are [Arazzo 1.0](https://spec.openapis.org/arazzo/latest.html) documents, run with [arazzo-runner](https://pypi.org/project/arazzo-runner/). List them in the `arazzo` section of `apis.yaml`. Paths resolve relative to the config file's parent directory, and the bundled configuration loads `config/workflows.yaml`:
 
