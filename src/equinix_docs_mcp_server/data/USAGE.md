@@ -10,7 +10,11 @@ The tool reference below the guide lists every tool the server can run. Each too
 
 ## Credentials
 
-API tools need Equinix OAuth2 client credentials (a client ID and secret). The simplest setup is to configure them once for the [Equinix CLI](https://github.com/equinix/cli); the server reads the same config file, so no credential environment variables are needed anywhere below.
+API tools need an Equinix OAuth2 client ID and secret. The server reads them from the Equinix CLI config file or from environment variables, and the environment variables take priority.
+
+### Equinix CLI config file
+
+The simplest setup is to configure the credentials once for the [Equinix CLI](https://github.com/equinix/cli). The server reads the same file, so no credential environment variables are needed anywhere below.
 
 1. Install the CLI with Homebrew, or download a binary from the [releases page](https://github.com/equinix/cli/releases/latest):
 
@@ -28,7 +32,14 @@ API tools need Equinix OAuth2 client credentials (a client ID and secret). The s
 
 3. Check that they work, for example with `equinix api /fabric/v4/ports`.
 
-Documentation search works without credentials. To pass credentials as environment variables instead, see [Configuration](#configuration).
+### Environment variables
+
+```bash
+export EQUINIX_API_CLIENTID="your_client_id"
+export EQUINIX_API_CLIENTSECRET="your_client_secret"
+```
+
+These are the names the [Equinix Terraform provider](https://github.com/equinix/terraform-provider-equinix) and the Equinix SDKs use. The earlier `EQUINIX_CLIENT_ID` and `EQUINIX_CLIENT_SECRET` still work but are deprecated, and the server logs a warning when it falls back to them.
 
 ## Installation
 
@@ -116,15 +127,7 @@ For more details, see the [VS Code MCP Server documentation](https://code.visual
 
 ## Configuration
 
-The server reads credentials from the Equinix CLI config file (`~/.config/equinix/equinix.yaml`, keys `equinix_client_id` and `equinix_client_secret`; see [Credentials](#credentials)) or from environment variables, which take priority over the file:
-
-```bash
-# OAuth2 Client Credentials
-export EQUINIX_API_CLIENTID="your_client_id"
-export EQUINIX_API_CLIENTSECRET="your_client_secret"
-```
-
-These are the names the [Equinix Terraform provider](https://github.com/equinix/terraform-provider-equinix) and the Equinix SDKs use. The earlier `EQUINIX_CLIENT_ID` and `EQUINIX_CLIENT_SECRET` still work but are deprecated, and the server logs a warning when it falls back to them.
+Beyond [credentials](#credentials), these environment variables and flags change how the server talks to the APIs.
 
 ### API Endpoint
 
