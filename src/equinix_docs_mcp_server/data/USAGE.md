@@ -23,14 +23,20 @@ The simplest setup is to configure the credentials once for the [Equinix CLI](ht
    brew install equinix
    ```
 
-2. Put your credentials in `~/.config/equinix/equinix.yaml`:
+2. Run the setup walkthrough:
+
+   ```bash
+   equinix init
+   ```
+
+   It asks for your client ID and secret, checks them by requesting an OAuth2 token, and saves them to `~/.config/equinix/equinix.yaml`.
+
+   You can also write that file yourself:
 
    ```yaml
    equinix_client_id: your_client_id
    equinix_client_secret: your_client_secret
    ```
-
-3. Check that they work, for example with `equinix api /fabric/v4/ports`.
 
 ### Environment variables
 

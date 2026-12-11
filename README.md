@@ -45,7 +45,7 @@ This reads the [RFC 9727](https://www.rfc-editor.org/rfc/rfc9727) API catalog th
 
 The **[usage guide](https://equinix-labs.github.io/equinix-docs-mcp-server/)** covers credentials, installing, adding the server to Claude Code and VS Code, environment variables and the tools the server provides. The tool reference for every generated API tool follows the guide on the same page. The guide's source is [`src/equinix_docs_mcp_server/data/USAGE.md`](src/equinix_docs_mcp_server/data/USAGE.md).
 
-In short: documentation tools work without credentials. API tools need Equinix OAuth2 client credentials, which the server reads from the [Equinix CLI](https://github.com/equinix/cli) config file (`~/.config/equinix/equinix.yaml`) or from `EQUINIX_API_CLIENTID` and `EQUINIX_API_CLIENTSECRET`. With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, add the server to Claude Code with:
+In short: documentation tools work without credentials. API tools need Equinix OAuth2 client credentials, which the server reads from the [Equinix CLI](https://github.com/equinix/cli) config file (`~/.config/equinix/equinix.yaml`, set up with `equinix init`) or from `EQUINIX_API_CLIENTID` and `EQUINIX_API_CLIENTSECRET`. With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, add the server to Claude Code with:
 
 ```bash
 claude mcp add --transport stdio equinix -- uvx --system-certs equinix-docs-mcp-server
