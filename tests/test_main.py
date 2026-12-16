@@ -8,7 +8,13 @@ import yaml
 from fastmcp import Client
 from fastmcp.tools.base import ToolResult
 
-from equinix_docs_mcp_server.config import APIConfig, AuthConfig, Config, DocsConfig
+from equinix_docs_mcp_server.config import (
+    APIConfig,
+    AuthConfig,
+    Config,
+    DocsConfig,
+    api_endpoint,
+)
 from equinix_docs_mcp_server.main import (
     API_BASE_URL,
     DOCS_TOOL_NAMES,
@@ -133,6 +139,45 @@ class TestApiEndpointOverride:
         monkeypatch.setenv("EQUINIX_API_ENDPOINT", value)
         with pytest.raises(ValueError, match="EQUINIX_API_ENDPOINT"):
             _api_base_url({})
+
+
+class TestApiEndpointFromCliConfig:
+    """equinix_api_endpoint in the Equinix CLI config file, as the CLI reads it."""
+
+    def test_default_without_file(self, cli_config):
+        assert api_endpoint() == "https://api.equinix.com"
+
+    def test_default_without_key(self, cli_config):
+        cli_config.write_text("equinix_client_id: my_id\n")
+        assert api_endpoint() == "https://api.equinix.com"
+
+    def test_file_sets_endpoint(self, cli_config):
+        cli_config.write_text("equinix_api_endpoint: https://fileapi.example.com/\n")
+        assert api_endpoint() == "https://fileapi.example.com"
+        spec = {"servers": [{"url": "https://api.equinix.com/fabric/v4"}]}
+        assert _api_base_url(spec) == "https://fileapi.example.com"
+
+    def test_env_var_wins(self, cli_config, monkeypatch):
+        cli_config.write_text("equinix_api_endpoint: https://fileapi.example.com\n")
+        monkeypatch.setenv("EQUINIX_API_ENDPOINT", "https://mockapi.example.com")
+        assert api_endpoint() == "https://mockapi.example.com"
+
+    def test_empty_env_var_falls_back_to_file(self, cli_config, monkeypatch):
+        cli_config.write_text("equinix_api_endpoint: https://fileapi.example.com\n")
+        monkeypatch.setenv("EQUINIX_API_ENDPOINT", "")
+        assert api_endpoint() == "https://fileapi.example.com"
+
+    @pytest.mark.parametrize(
+        "value", ["fileapi.example.com", "ftp://fileapi.example.com"]
+    )
+    def test_rejects_non_url(self, cli_config, value):
+        cli_config.write_text(f"equinix_api_endpoint: {value}\n")
+        with pytest.raises(ValueError, match="equinix_api_endpoint"):
+            api_endpoint()
+
+    def test_unreadable_file_uses_default(self, cli_config):
+        cli_config.write_text("equinix_api_endpoint: [unclosed\n")
+        assert api_endpoint() == "https://api.equinix.com"
 
 
 class TestEquinixAuth:

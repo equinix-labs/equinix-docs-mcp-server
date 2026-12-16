@@ -4,14 +4,13 @@ import base64
 import logging
 import os
 import time
-from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 import httpx2
-import yaml
 from pydantic import BaseModel
 
 from .config import DEFAULT_API_ENDPOINT, Config, rebase_api_url
+from .config import load_equinix_yaml as _load_equinix_yaml
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -46,18 +45,6 @@ def _env_credential(name: str, deprecated: str) -> Optional[str]:
     if value:
         logger.warning(f"{deprecated} is deprecated; set {name} instead")
     return value or None
-
-
-def _load_equinix_yaml() -> dict:
-    """Load ~/.config/equinix/equinix.yaml if it exists."""
-    path = Path.home() / ".config" / "equinix" / "equinix.yaml"
-    if path.exists():
-        try:
-            with open(path) as f:
-                return yaml.safe_load(f) or {}
-        except Exception as e:
-            logger.debug(f"Could not read {path}: {e}")
-    return {}
 
 
 class AuthManager:

@@ -6,6 +6,7 @@ multiple spec sources (URL and an optional overlay) under a single API
 namespace.
 """
 
+import logging
 import os
 from importlib import resources
 from pathlib import Path
@@ -15,6 +16,8 @@ from urllib.parse import urlparse
 import platformdirs
 import yaml
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 def default_config_path() -> Path:
@@ -37,24 +40,53 @@ def cache_root() -> Path:
     return Path(platformdirs.user_cache_dir("equinix-docs-mcp-server", appauthor=False))
 
 
-# Production API host, which EQUINIX_API_ENDPOINT replaces
+def equinix_cli_config_path() -> Path:
+    """Path to the Equinix CLI config file, ~/.config/equinix/equinix.yaml."""
+    return Path.home() / ".config" / "equinix" / "equinix.yaml"
+
+
+def load_equinix_yaml() -> Dict[str, Any]:
+    """Load the Equinix CLI config file, or {} if it is missing or unreadable."""
+    path = equinix_cli_config_path()
+    if path.exists():
+        try:
+            with open(path) as f:
+                data = yaml.safe_load(f)
+            if isinstance(data, dict):
+                return data
+        except Exception as e:
+            logger.debug(f"Could not read {path}: {e}")
+    return {}
+
+
+# Production API host, which EQUINIX_API_ENDPOINT or the Equinix CLI config
+# file's equinix_api_endpoint replaces
 DEFAULT_API_ENDPOINT = "https://api.equinix.com"
 API_ENDPOINT_ENV = "EQUINIX_API_ENDPOINT"
+API_ENDPOINT_YAML_KEY = "equinix_api_endpoint"
 
 
 def api_endpoint() -> str:
     """Base URL for requests to the Equinix API host.
 
     Override with EQUINIX_API_ENDPOINT, as in the Equinix Terraform provider,
-    for example to use a test environment or a mock server.
+    for example to use a test environment or a mock server. When that is
+    unset, equinix_api_endpoint from the Equinix CLI config file is used, as
+    the equinix CLI does.
     """
-    value = (os.getenv(API_ENDPOINT_ENV) or "").strip().rstrip("/")
+    source = API_ENDPOINT_ENV
+    value = (os.getenv(API_ENDPOINT_ENV) or "").strip()
+    if not value:
+        source = f"{API_ENDPOINT_YAML_KEY} in {equinix_cli_config_path()}"
+        raw = load_equinix_yaml().get(API_ENDPOINT_YAML_KEY)
+        value = str(raw).strip() if raw is not None else ""
+    value = value.rstrip("/")
     if not value:
         return DEFAULT_API_ENDPOINT
     parsed = urlparse(value)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError(
-            f"{API_ENDPOINT_ENV} must be an http(s) URL, such as "
+            f"{source} must be an http(s) URL, such as "
             f"https://mockapi.example.com; got {value!r}"
         )
     return value
