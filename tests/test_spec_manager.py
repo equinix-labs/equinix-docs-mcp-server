@@ -382,3 +382,85 @@ def test_sanitize_hoists_misindented_property(spec_manager):
     # A stray copy of an existing property is dropped, not merged
     assert props["uuid"] == {"type": "string", "format": "uuid"}
     assert props["scope"] == {"$ref": "#/components/schemas/Scope"}
+
+
+def _auth_spec(paths):
+    return {
+        "components": {
+            "parameters": {
+                "authorizationHeader": {
+                    "name": "Authorization",
+                    "in": "header",
+                    "required": True,
+                    "type": "string",
+                }
+            }
+        },
+        "paths": paths,
+    }
+
+
+def test_promote_auth_header_strips_path_level_ref(spec_manager):
+    """A path-item Authorization header is dropped and its operations keep the root security."""
+    spec = _auth_spec(
+        {
+            "/v1/orders/smarthands": {
+                "parameters": [{"$ref": "#/components/parameters/authorizationHeader"}],
+                "post": {"operationId": "createOrder"},
+                "get": {"operationId": "listOrders"},
+            }
+        }
+    )
+
+    spec_manager._promote_auth_header_to_security(spec)
+
+    path_item = spec["paths"]["/v1/orders/smarthands"]
+    assert "parameters" not in path_item
+    assert "security" not in path_item["post"]
+    assert "security" not in path_item["get"]
+
+
+def test_promote_auth_header_keeps_other_path_level_params(spec_manager):
+    """Only the Authorization header leaves a path item's parameters."""
+    order_id = {"name": "orderId", "in": "path", "required": True}
+    spec = _auth_spec(
+        {
+            "/v1/orders/{orderId}": {
+                "parameters": [
+                    {"name": "Authorization", "in": "header", "required": True},
+                    order_id,
+                ],
+                "get": {"operationId": "getOrder"},
+            }
+        }
+    )
+
+    spec_manager._promote_auth_header_to_security(spec)
+
+    path_item = spec["paths"]["/v1/orders/{orderId}"]
+    assert path_item["parameters"] == [order_id]
+    assert "security" not in path_item["get"]
+
+
+def test_promote_auth_header_operation_level_and_opt_out(spec_manager):
+    """Operation-level headers are still dropped; operations without one opt out."""
+    spec = _auth_spec(
+        {
+            "/v1/orders": {
+                "post": {
+                    "operationId": "createOrder",
+                    "parameters": [
+                        {"$ref": "#/components/parameters/authorizationHeader"}
+                    ],
+                },
+            },
+            "/v1/health": {"get": {"operationId": "health"}},
+        }
+    )
+
+    spec_manager._promote_auth_header_to_security(spec)
+
+    post = spec["paths"]["/v1/orders"]["post"]
+    assert "parameters" not in post
+    assert "security" not in post
+    assert spec["paths"]["/v1/health"]["get"]["security"] == []

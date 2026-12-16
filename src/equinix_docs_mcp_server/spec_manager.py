@@ -372,7 +372,9 @@ class SpecManager:
         """Normalize auth using OAS3 security with a root default.
 
         Strategy:
-        - Remove Authorization header parameters (global or inline) from operations.
+        - Remove Authorization header parameters (global or inline) from operations
+            and from the path items that hold them (path-level parameters apply to
+            every operation under the path).
         - Assume a root-level default security is present (e.g., BearerAuth) via overlay or config.
         - For operations that DID have an Authorization header: do NOT set per-op security;
             they inherit the root default.
@@ -436,36 +438,49 @@ class SpecManager:
             # Accept either explicit bearer prefix or any Authorization header
             return xp is None or str(xp).strip().lower().startswith("bearer")
 
+        def _strip_auth_params(params: List[Any]) -> tuple[List[Any], bool]:
+            """Return ``params`` without Authorization headers, and whether any were dropped."""
+            kept = []
+            found = False
+            for p in params:
+                if isinstance(p, dict) and isinstance(p.get("$ref"), str):
+                    ref = p["$ref"]
+                    # Normalize possible refs to components.parameters
+                    if ref.startswith("#/components/parameters/"):
+                        if ref.split("/")[-1] in auth_param_keys:
+                            found = True
+                            continue  # drop this param
+                # Check inline param shape
+                if _is_inline_auth_param(p):
+                    found = True
+                    continue  # drop inline auth param
+                kept.append(p)
+            return kept, found
+
         # Iterate operations
         methods = {"get", "put", "post", "delete", "patch", "head", "options", "trace"}
         for path_item in paths.values():
             if not isinstance(path_item, dict):
                 continue
+
+            # Parameters declared on the path item apply to every operation
+            # under it, so an Authorization header there counts for each one.
+            path_params, path_auth = _strip_auth_params(
+                path_item.get("parameters", []) or []
+            )
+            if path_auth:
+                if path_params:
+                    path_item["parameters"] = path_params
+                else:
+                    path_item.pop("parameters", None)
+
             for method, op in list(path_item.items()):
                 if method.lower() not in methods or not isinstance(op, dict):
                     continue
 
-                params = op.get("parameters", []) or []
-                new_params = []
-                found_auth = False
-                for p in params:
-                    if (
-                        isinstance(p, dict)
-                        and "$ref" in p
-                        and isinstance(p["$ref"], str)
-                    ):
-                        ref = p["$ref"]
-                        # Normalize possible refs to components.parameters
-                        if ref.startswith("#/components/parameters/"):
-                            key = ref.split("/")[-1]
-                            if key in auth_param_keys:
-                                found_auth = True
-                                continue  # drop this param
-                    # Check inline param shape
-                    if isinstance(p, dict) and _is_inline_auth_param(p):
-                        found_auth = True
-                        continue  # drop inline auth param
-                    new_params.append(p)
+                new_params, found_auth = _strip_auth_params(
+                    op.get("parameters", []) or []
+                )
 
                 if found_auth:
                     # Remove the auth param; allow operation to inherit root-level default
@@ -473,7 +488,7 @@ class SpecManager:
                         op["parameters"] = new_params
                     else:
                         op.pop("parameters", None)
-                else:
+                elif not path_auth:
                     # No auth header existed originally; explicitly opt-out of default
                     # unless operation already specifies security
                     if "security" not in op:
