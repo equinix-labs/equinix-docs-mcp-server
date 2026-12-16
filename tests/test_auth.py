@@ -58,22 +58,17 @@ async def test_client_credentials_auth_missing_credentials(config):
             await am.get_auth_header("fabric")
 
 
-def test_load_equinix_yaml_missing(tmp_path):
+def test_load_equinix_yaml_missing():
     """Returns empty dict when equinix.yaml does not exist."""
-    with patch("equinix_docs_mcp_server.auth.Path.home", return_value=tmp_path):
-        result = _load_equinix_yaml()
-    assert result == {}
+    assert _load_equinix_yaml() == {}
 
 
-def test_load_equinix_yaml_reads_keys(tmp_path):
+def test_load_equinix_yaml_reads_keys(cli_config):
     """Reads equinix_client_id and equinix_client_secret from equinix.yaml."""
-    cfg_dir = tmp_path / ".config" / "equinix"
-    cfg_dir.mkdir(parents=True)
-    (cfg_dir / "equinix.yaml").write_text(
+    cli_config.write_text(
         "equinix_client_id: my_id\nequinix_client_secret: my_secret\n"
     )
-    with patch("equinix_docs_mcp_server.auth.Path.home", return_value=tmp_path):
-        result = _load_equinix_yaml()
+    result = _load_equinix_yaml()
     assert result == {
         "equinix_client_id": "my_id",
         "equinix_client_secret": "my_secret",

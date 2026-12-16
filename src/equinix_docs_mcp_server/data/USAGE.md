@@ -38,6 +38,12 @@ The simplest setup is to configure the credentials once for the [Equinix CLI](ht
    equinix_client_secret: your_client_secret
    ```
 
+   If the credentials belong to another environment, the file can name its API host too. See [API Endpoint](#api-endpoint).
+
+   ```yaml
+   equinix_api_endpoint: https://api.example.com
+   ```
+
 ### Environment variables
 
 ```bash
@@ -142,6 +148,8 @@ Requests and token requests go to `https://api.equinix.com`. To use another envi
 ```bash
 export EQUINIX_API_ENDPOINT="https://mockapi.example.com"
 ```
+
+When `EQUINIX_API_ENDPOINT` is unset, the server uses `equinix_api_endpoint` from the [Equinix CLI config file](#equinix-cli-config-file), as the CLI does, so credentials saved there for another environment go to that environment's host. The environment variable takes priority over the file. Either value must be an `http` or `https` URL.
 
 This replaces the `api.equinix.com` host for every API family and for the token URL (`$EQUINIX_API_ENDPOINT/oauth2/v1/token`). Families served from their own hosts, such as `access.eqix.equinix.com`, keep them. The generated tool catalog and `--export-openrpc` output still document the production URLs.
 

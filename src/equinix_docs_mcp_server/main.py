@@ -55,7 +55,8 @@ def _api_base_url(spec: dict[str, Any]) -> str:
     Most families live behind api.equinix.com, but some (access, sts) are
     served from their own hosts. Only the scheme and host are used: spec
     paths already carry the base path. Non-Equinix servers such as
-    SwaggerHub mocks are skipped. EQUINIX_API_ENDPOINT, when set, replaces
+    SwaggerHub mocks are skipped. EQUINIX_API_ENDPOINT, or else
+    equinix_api_endpoint in the Equinix CLI config file, replaces
     api.equinix.com; families on other hosts keep them.
     """
     url = equinix_server_url(spec)
