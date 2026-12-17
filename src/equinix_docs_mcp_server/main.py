@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 from typing import Annotated, Any, AsyncGenerator, List, Literal, Optional
 from urllib.parse import urlparse
 
@@ -12,10 +13,10 @@ import yaml
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
-from fastmcp.server.providers.openapi import OpenAPIProvider
-from fastmcp.tools.base import ToolResult
+from fastmcp.server.providers.openapi import OpenAPIProvider, OpenAPITool
+from fastmcp.tools.base import Tool, ToolResult
 from jmespath.exceptions import JMESPathError
-from mcp_types import TextContent
+from mcp_types import TextContent, ToolAnnotations
 from pydantic import Field
 
 from .api_notices import ApiNoticeMiddleware, record_response
@@ -25,9 +26,10 @@ from .config import DEFAULT_API_ENDPOINT, APIConfig, Config, rebase_api_url
 from .docs import DocsManager
 from .openapi_annotations import annotate_openapi_component
 from .rate_limits import RetryTransport
+from .request_examples import RequestExampleIndex, named_request_examples
 from .response_formatter import ResponseFormatter
 from .spec_manager import SpecManager, equinix_server_url
-from .tool_search import EquinixSearchTransform
+from .tool_search import EquinixSearchTransform, tool_access
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +48,36 @@ DOCS_TOOL_NAMES = ["search", "fetch", "list_docs", "find_docs"]
 # search_tools/call_tool so models can trim large responses.
 FILTER_TOOL_NAME = "call_api_filtered"
 
+# Returns the caller's billing accounts and projects. No single Equinix API
+# returns the caller's identity, so it combines two lookups.
+WHOAMI_TOOL_NAME = "whoami"
+WHOAMI_ACCOUNTS_TOOL = "bas_searchBillingAccount"
+WHOAMI_PROJECTS_TOOL = "getprojects_getAllProjects"
+WHOAMI_PAGE_LIMIT = 100
+
+# API tools that may change state are refused unless this is set
+ALLOW_WRITES_ENV = "EQUINIX_MCP_ALLOW_WRITES"
+_TRUE_VALUES = {"1", "true", "yes", "on"}
+
 API_BASE_URL = DEFAULT_API_ENDPOINT
+
+
+def allow_writes() -> bool:
+    """Whether API tools that may change state may be called."""
+    return os.getenv(ALLOW_WRITES_ENV, "").strip().lower() in _TRUE_VALUES
+
+
+def _is_dry_run(tool: Tool, arguments: dict[str, Any]) -> bool:
+    """Whether a call only validates: dryRun is true on a tool that takes it.
+
+    Equinix APIs such as POST /fabric/v4/connections document a ``dryRun``
+    query parameter that validates the request without creating anything.
+    """
+    properties = (tool.parameters or {}).get("properties") or {}
+    if "dryRun" not in properties:
+        return False
+    value = arguments.get("dryRun")
+    return value is True or (isinstance(value, str) and value.lower() == "true")
 
 
 def _api_base_url(spec: dict[str, Any]) -> str:
@@ -167,6 +198,61 @@ class ResponseFormattingMiddleware(Middleware):
         )
 
 
+class ReadOnlyMiddleware(Middleware):
+    """Refuses API tools that may change state unless writes are allowed.
+
+    The credentials this server uses can usually create, change and delete
+    real Equinix resources, and a model that explores the catalog can call a
+    create tool to see what it needs. So API tools are read-only by default,
+    as Arazzo workflows already are: a tool runs only when its annotations
+    mark it read-only (GET, or a POST search; see ``openapi_annotations``) or
+    the call sets ``dryRun`` to true on a tool that documents it. Setting
+    ``EQUINIX_MCP_ALLOW_WRITES`` lets every tool run.
+
+    The check runs in middleware, so it covers ``call_tool``,
+    ``call_api_filtered`` and direct calls in the ``full`` catalog alike.
+    Write tools stay visible to ``search_tools`` and ``get_tool_schema``, so
+    a model can still learn their parameters.
+    """
+
+    def __init__(self, mcp: FastMCP, api_names: List[str], writes_allowed: bool):
+        self._mcp = mcp
+        self._api_prefixes = tuple(f"{name}_" for name in api_names)
+        self._writes_allowed = writes_allowed
+
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext,
+        call_next: CallNext,
+    ) -> ToolResult:
+        tool_name = getattr(context.message, "name", "") or ""
+        if self._writes_allowed or not tool_name.startswith(self._api_prefixes):
+            return await call_next(context)
+
+        tool = await self._mcp.get_tool(tool_name)
+        # An unknown name is left to FastMCP's own "unknown tool" error
+        if tool is None:
+            return await call_next(context)
+        annotations = tool.annotations
+        if annotations is not None and annotations.read_only_hint:
+            return await call_next(context)
+        arguments = getattr(context.message, "arguments", None) or {}
+        if _is_dry_run(tool, arguments):
+            return await call_next(context)
+
+        message = (
+            f"{tool_name} is a {tool_access(tool)} operation, and this server "
+            "is read-only, so the request was not sent. To allow writes, "
+            f"restart the server with {ALLOW_WRITES_ENV}=1."
+        )
+        if "dryRun" in ((tool.parameters or {}).get("properties") or {}):
+            message += (
+                " To check the request without changing anything, call the "
+                'tool again with "dryRun": true.'
+            )
+        raise ToolError(message)
+
+
 class EquinixMCPServer:
     """Equinix MCP Server: per-family OpenAPI providers behind a searchable catalog."""
 
@@ -194,6 +280,8 @@ class EquinixMCPServer:
         self.mcp: Optional[FastMCP] = None
         self._api_clients: List[httpx2.AsyncClient] = []
         self.api_notices = ApiNoticeMiddleware(list(self.config.apis))
+        self.writes_allowed = allow_writes()
+        self.request_examples = RequestExampleIndex()
 
     async def initialize(self, force_update_specs: bool = False) -> None:
         """Initialize the server components."""
@@ -218,7 +306,18 @@ class EquinixMCPServer:
                 "service and named '<service>_<operationId>'. Find them with "
                 "'search_tools', read one's parameters with 'get_tool_schema', "
                 "and run it with 'call_tool'. API responses "
-                "are formatted as YAML for better readability."
+                "are formatted as YAML for better readability. "
+                f"Use '{WHOAMI_TOOL_NAME}' for your account number and "
+                "project IDs. "
+                + (
+                    "Write operations are allowed."
+                    if self.writes_allowed
+                    else (
+                        "This server is read-only: API tools that may change "
+                        "resources return an error without sending the "
+                        "request, unless they are called with dryRun true."
+                    )
+                )
             ),
             cache_ttl=CATALOG_CACHE_TTL_SECONDS,
             cache_scope=CATALOG_CACHE_SCOPE,
@@ -226,14 +325,23 @@ class EquinixMCPServer:
 
         self._register_api_providers()
         self._register_filter_tool()
+        self._register_whoami_tool()
         await self._register_docs_tools()
 
         # Load and register Arazzo workflows (after API tools exist)
         await self.arazzo_manager.load()
         await self.arazzo_manager.register_with_fastmcp(self.mcp)
 
-        # Added first so it runs outside the formatter and its notices are
-        # kept
+        # Added first so a refused write is refused before anything else runs
+        self.mcp.add_middleware(
+            ReadOnlyMiddleware(self.mcp, list(self.config.apis), self.writes_allowed)
+        )
+        if self.writes_allowed:
+            logger.warning(
+                f"{ALLOW_WRITES_ENV} is set: API tools may change Equinix resources"
+            )
+        # Added before the formatter so it runs outside it and its notices
+        # are kept
         self.mcp.add_middleware(self.api_notices)
         self.mcp.add_middleware(
             ResponseFormattingMiddleware(
@@ -263,9 +371,19 @@ class EquinixMCPServer:
 
             index_tool = self.api_notices.component_hook(api_name)
 
-            def component_fn(route, component, index_tool=index_tool):
+            def component_fn(
+                route, component, index_tool=index_tool, api_name=api_name, spec=spec
+            ):
                 annotate_openapi_component(route, component)
                 index_tool(route, component)
+                # FastMCP drops the spec's named request-body examples; keep
+                # them for get_tool_schema. The provider namespace adds the
+                # "<family>_" prefix after this hook runs.
+                if isinstance(component, OpenAPITool):
+                    self.request_examples.add(
+                        f"{api_name}_{component.name}",
+                        named_request_examples(spec, route.path, route.method),
+                    )
 
             try:
                 provider = OpenAPIProvider(
@@ -370,6 +488,118 @@ class EquinixMCPServer:
             )
             return ToolResult(content=[TextContent(type="text", text=text)])
 
+    def _register_whoami_tool(self) -> None:
+        """Register the tool that returns the caller's accounts and projects.
+
+        Create requests need an account number and a project ID. No Equinix
+        API returns the caller's own identity: account numbers come from the
+        Billing Account Service and project IDs from Resource Manager. A model
+        that looks for them by name finds unrelated tools (see issue #71), and
+        a new customer has no existing resource to copy them from. This tool
+        runs both lookups through the generated API tools, so it uses the same
+        credentials, hosts and retries.
+        """
+        assert self.mcp is not None
+        mcp = self.mcp
+
+        async def api_data(name: str, arguments: dict[str, Any]) -> Any:
+            if await mcp.get_tool(name) is None:
+                raise ToolError(f"{name} is not available in this configuration")
+            result = await mcp.call_tool(name, arguments)
+            if result.is_error:
+                text = " ".join(getattr(c, "text", "") for c in result.content)
+                raise ToolError(text.strip() or f"{name} failed")
+            data: Any = result.structured_content or {}
+            # Responses that aren't objects are wrapped as {"result": ...}
+            if isinstance(data, dict) and set(data) == {"result"}:
+                data = data["result"]
+            return data
+
+        @mcp.tool(
+            name=WHOAMI_TOOL_NAME,
+            title="Who Am I",
+            description=(
+                "Return the Equinix billing accounts and projects that this "
+                "server's credentials can use: account number, account name, "
+                "project ID, project name and organization ID. Use it to fill "
+                "accountNumber and projectId in request payloads. It needs no "
+                "existing resources and takes no parameters."
+            ),
+            annotations=ToolAnnotations(
+                read_only_hint=True,
+                destructive_hint=False,
+                idempotent_hint=True,
+                open_world_hint=True,
+            ),
+            output_schema=None,
+            tags={"api"},
+        )
+        async def whoami() -> ToolResult:
+            identity: dict[str, Any] = {}
+            errors: dict[str, str] = {}
+
+            try:
+                data = await api_data(
+                    WHOAMI_ACCOUNTS_TOOL, {"limit": WHOAMI_PAGE_LIMIT}
+                )
+                identity["accounts"] = [
+                    {
+                        key: account.get(key)
+                        for key in (
+                            "accountNumber",
+                            "accountName",
+                            "accountId",
+                            "accountStatus",
+                            "isReseller",
+                            "isSubCustomer",
+                        )
+                        if account.get(key) is not None
+                    }
+                    for account in (data.get("data") or [])
+                    if isinstance(account, dict)
+                ]
+            except ToolError as e:
+                errors["accounts"] = str(e)
+
+            try:
+                data = await api_data(
+                    WHOAMI_PROJECTS_TOOL, {"limit": WHOAMI_PAGE_LIMIT}
+                )
+                projects = [p for p in data.get("data") or [] if isinstance(p, dict)]
+                identity["projects"] = [
+                    {
+                        key: project.get(key)
+                        for key in ("projectId", "projectName", "parentOrganizationId")
+                        if project.get(key) is not None
+                    }
+                    for project in projects
+                ]
+                org_ids = sorted(
+                    {p["rootOrgId"] for p in projects if p.get("rootOrgId")}
+                )
+                if len(org_ids) == 1:
+                    identity["organizationId"] = org_ids[0]
+                elif org_ids:
+                    identity["organizationIds"] = org_ids
+                total = (data.get("pagination") or {}).get("total")
+                if isinstance(total, int) and total > len(projects):
+                    identity["projectsNote"] = (
+                        f"Showing {len(projects)} of {total} projects; call "
+                        f"{WHOAMI_PROJECTS_TOOL} with offset for the rest."
+                    )
+            except ToolError as e:
+                errors["projects"] = str(e)
+
+            if errors:
+                identity["errors"] = errors
+            text = yaml.dump(
+                identity,
+                sort_keys=False,
+                default_flow_style=False,
+                allow_unicode=True,
+            )
+            return ToolResult(content=[TextContent(type="text", text=text)])
+
     def _build_api_client(
         self, api_config: APIConfig, spec: dict[str, Any]
     ) -> httpx2.AsyncClient:
@@ -424,7 +654,8 @@ class EquinixMCPServer:
         self.mcp.add_transform(
             EquinixSearchTransform(
                 max_results=15,
-                always_visible=[*DOCS_TOOL_NAMES, FILTER_TOOL_NAME],
+                always_visible=[*DOCS_TOOL_NAMES, FILTER_TOOL_NAME, WHOAMI_TOOL_NAME],
+                request_examples=self.request_examples,
             )
         )
         logger.info("Tool catalog exposed via search_tools and get_tool_schema")

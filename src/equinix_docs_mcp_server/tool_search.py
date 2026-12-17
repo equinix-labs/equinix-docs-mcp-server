@@ -10,7 +10,7 @@ picked it.
 
 import re
 from collections.abc import Sequence
-from typing import Annotated, Any
+from typing import Annotated, Any, Optional
 
 import yaml
 from fastmcp.exceptions import ToolError
@@ -22,6 +22,7 @@ from fastmcp.utilities.versions import VersionSpec
 from mcp_types import TextContent, ToolAnnotations
 from pydantic import Field
 
+from .request_examples import RequestExampleIndex, example_arguments
 from .tool_ranking import ToolIndex, is_deprecated, summary_paragraph
 
 SEARCH_TOOL_NAME = "search_tools"
@@ -142,7 +143,14 @@ def parameter_summary(tool: Tool) -> list[str]:
     return lines
 
 
-def summarize_tools(tools: Sequence[Tool]) -> str:
+def _example_line(names: list[str]) -> str:
+    shown = ", ".join(f"`{n}`" for n in names[:3])
+    return f"Request examples: {len(names)}, e.g. {shown}"
+
+
+def summarize_tools(
+    tools: Sequence[Tool], request_examples: RequestExampleIndex | None = None
+) -> str:
     """Render search matches as short markdown entries."""
     if not tools:
         return (
@@ -150,6 +158,7 @@ def summarize_tools(tools: Sequence[Tool]) -> str:
             "product name and the action (list, get, create, update, delete)."
         )
     blocks = []
+    any_examples = False
     for tool in tools:
         heading = f"### {tool.name}"
         title = tool_title(tool)
@@ -160,12 +169,57 @@ def summarize_tools(tools: Sequence[Tool]) -> str:
         if summary:
             lines.append(summary)
         lines.extend(parameter_summary(tool))
+        names = request_examples.names(tool.name) if request_examples else []
+        if names:
+            lines.append(_example_line(names))
+            any_examples = True
         blocks.append("\n".join(lines))
     footer = (
         f"Call {SCHEMA_TOOL_NAME} with a tool's name for its full parameter "
         f"schema, then run it with {CALL_TOOL_NAME}."
     )
+    if any_examples:
+        footer += (
+            f" For a tool with request examples, {SCHEMA_TOOL_NAME} with "
+            '`example` (a name, or a word such as "aws") returns one '
+            "ready-to-use payload."
+        )
     return "\n\n".join([*blocks, footer])
+
+
+def _dump(data: dict[str, Any]) -> str:
+    return yaml.dump(
+        data, sort_keys=False, default_flow_style=False, allow_unicode=True
+    )
+
+
+def _example_text(index: RequestExampleIndex | None, tool: Tool, query: str) -> str:
+    """One request example as YAML, or plain text saying what is available."""
+    names = index.names(tool.name) if index else []
+    if index is None or not names:
+        return f"{tool.name} has no request examples. Omit `example` for its schema."
+    name, candidates = index.resolve(tool.name, query)
+    if name is None:
+        return (
+            f"No single request example matches {query!r} for {tool.name}. "
+            "Candidates: " + ", ".join(candidates)
+        )
+    payload = index.payload(tool.name, name)
+    result: dict[str, Any] = {"tool": tool.name, "example": name}
+    arguments = example_arguments(payload, tool.parameters or {})
+    if arguments is not None:
+        result["arguments"] = arguments
+        result["note"] = (
+            f"Ready for {CALL_TOOL_NAME} or call_api_filtered; replace "
+            "placeholder values with your own."
+        )
+    else:
+        result["requestBody"] = payload
+        result["note"] = (
+            "This is the raw request body; it does not map one-to-one onto "
+            "the tool's arguments."
+        )
+    return _dump(result)
 
 
 def tool_definition(tool: Tool, *, output_schema: bool) -> dict[str, Any]:
@@ -195,13 +249,17 @@ class EquinixSearchTransform(BM25SearchTransform):
         *,
         max_results: int = 15,
         always_visible: list[str] | None = None,
+        request_examples: RequestExampleIndex | None = None,
     ) -> None:
+        self._request_examples = request_examples
         super().__init__(
             max_results=max_results,
             always_visible=always_visible,
             search_tool_name=SEARCH_TOOL_NAME,
             call_tool_name=CALL_TOOL_NAME,
-            search_result_serializer=summarize_tools,
+            search_result_serializer=lambda tools: summarize_tools(
+                tools, request_examples
+            ),
         )
         self._tool_index: ToolIndex | None = None
 
@@ -271,6 +329,17 @@ class EquinixSearchTransform(BM25SearchTransform):
                     )
                 ),
             ] = False,
+            example: Annotated[
+                Optional[str],  # noqa: UP007 - schema generation wants Optional
+                Field(
+                    description=(
+                        "Name of a request example, or a word that matches one "
+                        '(e.g. "aws"), for a tool that lists request '
+                        "examples. Returns one ready-to-use payload instead of "
+                        "the full schema."
+                    )
+                ),
+            ] = None,
             ctx: Context = None,  # type: ignore[assignment]
         ) -> ToolResult:
             # Only tools the model may discover through search are described
@@ -281,13 +350,15 @@ class EquinixSearchTransform(BM25SearchTransform):
                     f"Unknown tool: {name!r}. Use {SEARCH_TOOL_NAME} to find "
                     "API tool names."
                 )
-            definition = tool_definition(tool, output_schema=output_schema)
-            text = yaml.dump(
-                definition,
-                sort_keys=False,
-                default_flow_style=False,
-                allow_unicode=True,
-            )
+            index = transform._request_examples
+            if example is not None:
+                text = _example_text(index, tool, example)
+            else:
+                definition = tool_definition(tool, output_schema=output_schema)
+                names = index.names(tool.name) if index else []
+                if names:
+                    definition["requestExamples"] = names
+                text = _dump(definition)
             return ToolResult(content=[TextContent(type="text", text=text)])
 
         return Tool.from_function(
@@ -298,7 +369,9 @@ class EquinixSearchTransform(BM25SearchTransform):
                 "Return the full definition of one API tool: description, "
                 "input schema with every parameter's description and examples, "
                 "and annotations. Call it after search_tools and before "
-                "call_tool, to build valid arguments."
+                "call_tool, to build valid arguments. For a tool that lists "
+                "request examples, pass `example` (a name, or a word such as "
+                '"aws") to get one ready-to-use payload instead.'
             ),
             annotations=ToolAnnotations(
                 read_only_hint=True, destructive_hint=False, idempotent_hint=True

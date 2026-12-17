@@ -19,6 +19,7 @@ from equinix_docs_mcp_server.main import (
     API_BASE_URL,
     DOCS_TOOL_NAMES,
     FILTER_TOOL_NAME,
+    WHOAMI_TOOL_NAME,
     EquinixAuth,
     EquinixMCPServer,
     ResponseFormattingMiddleware,
@@ -354,6 +355,7 @@ class TestEquinixMCPServer:
             "get_tool_schema",
             "call_tool",
             FILTER_TOOL_NAME,
+            WHOAMI_TOOL_NAME,
             *DOCS_TOOL_NAMES,
         }
 
@@ -441,11 +443,12 @@ class TestCallApiFiltered:
         await server.initialize()
         assert server.mcp is not None
 
-        @server.mcp.tool(name="fabric_getMetros")
+        # Stand-ins for GET tools, so read-only like the generated ones
+        @server.mcp.tool(name="fabric_getMetros", annotations={"readOnlyHint": True})
         def get_metros() -> dict:
             return self.METROS
 
-        @server.mcp.tool(name="fabric_listCodes")
+        @server.mcp.tool(name="fabric_listCodes", annotations={"readOnlyHint": True})
         def list_codes() -> list[dict]:
             return self.METROS["data"]
 
