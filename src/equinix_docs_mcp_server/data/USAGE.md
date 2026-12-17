@@ -6,7 +6,7 @@ to headings in this file: relative links have no target on the published page.
 -->
 This is an experimental [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server, for local use and learning, that gives an agent the Equinix documentation and the Equinix APIs. Documentation tools work without credentials; API tools need Equinix OAuth2 client credentials.
 
-The tool reference below the guide lists every tool the server can run. Each tool is an OpenRPC method: call it over MCP with the JSON-RPC request `tools/call` and params `{"name": "<method>", "arguments": {<params>}}`. API tools are generated from the Equinix OpenAPI specs and named `<family>_<operationId>`. By default the server lists only the documentation tools plus `search_tools`, `get_tool_schema` and `call_tool`, and the API tools are reached through them.
+The tool reference below the guide lists every tool the server can run. Each tool is an OpenRPC method: call it over MCP with the JSON-RPC request `tools/call` and params `{"name": "<method>", "arguments": {<params>}}`. API tools are generated from the Equinix OpenAPI specs and named `<family>_<operationId>`. By default the server lists only the documentation tools plus `search_tools`, `get_tool_schema`, `call_tool`, `call_api_filtered` and `whoami`, and the API tools are reached through them. API tools that change resources are refused unless [writes are allowed](#read-only-by-default).
 
 ## Credentials
 
@@ -141,6 +141,18 @@ For more details, see the [VS Code MCP Server documentation](https://code.visual
 
 Beyond [credentials](#credentials), these environment variables and flags change how the server talks to the APIs.
 
+### Read-only by default
+
+API tools that can change resources are refused unless writes are allowed. A tool runs when it is read-only: a `GET`, or a `POST` that searches or validates (see [Tool annotations](https://github.com/equinix-labs/equinix-docs-mcp-server#features)). A create, update or delete tool returns an error that names the setting, and no request is sent. The same check applies to `call_tool`, `call_api_filtered` and, with `--tool-catalog full`, to direct calls.
+
+A call with `dryRun: true` runs on tools that take a `dryRun` parameter, such as `fabric_createConnection`, because the API only validates the request. Refused tools still show up in `search_tools` and `get_tool_schema`, so an agent can plan a change and check it with a dry run.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EQUINIX_MCP_ALLOW_WRITES` | unset | Set to `1` to let API tools create, change and delete resources |
+
+With Claude Code, add `--env EQUINIX_MCP_ALLOW_WRITES=1` to the `claude mcp add` command. Workflows have their own setting, `EQUINIX_MCP_ALLOW_WRITE_WORKFLOWS` (see [Workflow Runs](#workflow-runs)).
+
 ### API Endpoint
 
 Requests and token requests go to `https://api.equinix.com`. To use another environment, such as a test environment or a mock server, set `EQUINIX_API_ENDPOINT`, as with the Terraform provider:
@@ -190,10 +202,11 @@ Only read-only workflows are registered by default: every step, including those 
 The server exposes MCP tools for:
 
 1. **API Operations**: Dynamic tools generated per API family from its OpenAPI specification, named `<family>_<operationId>` (e.g. `fabric_searchConnections`, `network-edge_getMetros`). With the default `--tool-catalog search`, these are hidden from `tools/list` and reached through:
-   - `search_tools` - Find API tools by natural-language query. Each match is a short entry: name, title, access (read-only, write or destructive), a one-paragraph summary, required parameters with types, and optional parameter names. Results run about 4-6K characters for 15 matches.
-   - `get_tool_schema` - Return one tool's full definition, with every parameter's description and examples. Pass `output_schema: true` to include the response schema, for example to write a `call_api_filtered` query.
+   - `search_tools` - Find API tools by natural-language query. Each match is a short entry: name, title, access (read-only, write or destructive), a one-paragraph summary, required parameters with types, optional parameter names, and the number of request examples with the first few names. Results run about 4-6K characters for 15 matches.
+   - `get_tool_schema` - Return one tool's full definition, with every parameter's description and examples, and the names of its request examples. Pass `output_schema: true` to include the response schema, for example to write a `call_api_filtered` query. Pass `example` with an example's name, or a word such as `aws`, to get one request payload from the API spec instead of the definition, as arguments for `call_tool`. A word that matches several examples returns their names. The full definition of a large operation can run to hundreds of thousands of characters (`fabric_createConnection`), and one example is usually under 1K.
    - `call_tool` - Execute a discovered tool by name
    - `call_api_filtered` - Run an API tool and return only what a [JMESPath](https://jmespath.org/specification.html) query selects from its response, rendered as YAML. Use it when a full response would be too large, for example `data[].{code: code, name: name}` on `fabric_getMetros`.
+   - `whoami` - Return the billing accounts and projects the credentials can use: account numbers, project IDs and the organization ID, to fill `accountNumber` and `projectId` in request payloads. No Equinix API returns the caller's identity, so it combines `bas_searchBillingAccount` and `getprojects_getAllProjects`. It is listed in `tools/list` with the documentation tools.
 2. **Documentation**: 
    - `search` - Full-text search documentation using indexed content (OpenAI MCP compatible)
    - `fetch` - Fetch full markdown content of a documentation page by URL (OpenAI MCP compatible)

@@ -11,6 +11,9 @@ This project is an experimental Model Context Protocol (MCP) server, for local u
    - **Per-family providers**: Each API family (Fabric, Network Edge, Billing, Smart View, …) is served by its own OpenAPI provider; tools are namespaced `<family>_<operationId>` (e.g. `fabric_searchConnections`)
    - **Searchable catalog**: API tools are hidden from `tools/list` and discovered on demand via `search_tools`, following the MCP 2026-07-28 progressive-discovery guidance; `--tool-catalog code-mode` enables FastMCP's experimental sandboxed code execution instead
    - **Tool annotations**: API tools carry MCP behavior hints derived from their HTTP method — `GET` is `readOnlyHint`, `PUT`/`DELETE` are `destructiveHint` + `idempotentHint`, `POST`/`PATCH` are neither read-only nor idempotent — and all are `openWorldHint`; an operation's `x-mcp-annotations` extension (e.g. via an overlay) overrides these
+   - **Read-only by default**: tools that aren't annotated read-only are refused before any request is sent, unless `EQUINIX_MCP_ALLOW_WRITES=1` is set; a call with `dryRun: true` runs on tools that take it
+   - **Request examples**: the named request-body examples in each spec (77 for `fabric_createConnection`) are kept, and `get_tool_schema` with `example` returns one as `call_tool` arguments
+   - **Who am I**: `whoami` returns the account numbers, project IDs and organization ID the credentials can use
    - **Cache hints**: `tools/list` and related results carry `ttlMs`/`cacheScope` hints per the MCP 2026-07-28 caching utility
    - **API Authentication**: OAuth2 Client Credentials
    - **Configurable Overlays**: Use overlay specifications to normalize API specs before tools are generated from them
