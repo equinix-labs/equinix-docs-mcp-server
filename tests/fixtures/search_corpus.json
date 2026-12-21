@@ -5932,7 +5932,7 @@
  {
   "name": "smartview_getCurrentEnvironmentData",
   "title": "Retrieve current environmental data",
-  "description": "The API returns environment information on temperature and humidity from inputs (ibx, zone, cage, sensor)\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
+  "description": "The API returns environment information on temperature and humidity from inputs (ibx, zone)\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
   "tags": [
    "SmartView Environment APIs",
    "colocation",
@@ -5945,7 +5945,7 @@
  {
   "name": "smartview_getCurrentPowerData",
   "title": "Retrieve current power consumption data",
-  "description": "This powerData endpoint returns power consumption info (power consumption data with comparison data of current [% Kva] vs yesterday, lastWeek, lastMonth, lastQuarter) for input ibx, cage, cabinet, circuit.\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
+  "description": "This powerData endpoint returns current power consumption info for input ibx, cage, cabinet, circuit.\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
   "tags": [
    "DCIM Power APIs",
    "colocation",
@@ -6049,7 +6049,7 @@
  {
   "name": "smartview_getSubscriptionData",
   "title": "Retrieve subscription data via REST",
-  "description": "This endpoint allows users to obtain API+ near real time data via a simple REST endpoint by employing subscription ID alongside other specified criteria, enabling a comprehensive and targeted approach to data retrieval. Subscription data endpoint works for all channels and not just REST channel.\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
+  "description": "This endpoint allows users to obtain API+ near real time data via a simple REST endpoint by employing subscription ID alongside other specified criteria, enabling a comprehensive and targeted approach to data retrieval. Subscription data endpoint works for the REST Channel only.\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
   "tags": [
    "Streaming Subscription API",
    "colocation",
@@ -6062,7 +6062,7 @@
  {
   "name": "smartview_getTrendingEnvironmentData",
   "title": "Retrieve trending environmental data",
-  "description": "The API returns trending environment information (temperature and humidity) for input ibx, zone, cage, sensor.\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
+  "description": "The API returns trending environment information (temperature and humidity) for input ibx, zone.\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
   "tags": [
    "SmartView Environment APIs",
    "colocation",
@@ -6075,7 +6075,7 @@
  {
   "name": "smartview_getTrendingPowerData",
   "title": "Retrieve Trending Power Data.",
-  "description": "This trending power data for draw kVA to max allowed (%) for input ibx, cage, cabinet, circuit.\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
+  "description": "Returns historical trending power draw kVA data for input ibx, cage, cabinet, circuit.\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
   "tags": [
    "DCIM Power APIs",
    "colocation",
@@ -6088,7 +6088,7 @@
  {
   "name": "smartview_listCurrentEnvironmentData",
   "title": "Retrieve a list of environmental data",
-  "description": "The API returns environment info (humidity and temperature) for all the values for input level type IBX, ZONE, CAGE, SENSOR.\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
+  "description": "The API returns environment info (humidity and temperature) for all the values for input level type IBX, ZONE.\n\nPart of the Equinix SmartView API family (smartview). Equinix Smart View is a comprehensive Data Center Infrastructure Management (DCIM) platform designed to facilitate advanced data collection related to customer deployments.",
   "tags": [
    "SmartView Environment APIs",
    "colocation",
@@ -6349,21 +6349,11 @@
   ]
  },
  {
-  "name": "support_cancelTicket",
-  "title": "Cancel a trouble ticket by case / order number",
-  "description": "This method cancels a trouble ticket by case or order number.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
+  "name": "support_cancelCaseById",
+  "title": "Cancel Case",
+  "description": "Cancels an existing case using its case or order number.\nA cancellation reason must be provided to explain why the case is being cancelled.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
   "tags": [
-   "Trouble Ticket / Case",
-   "equinix",
-   "support"
-  ]
- },
- {
-  "name": "support_createTicketsV2",
-  "title": "Create a trouble ticket / case",
-  "description": "This method create a trouble ticket or case.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
-  "tags": [
-   "Trouble Ticket / Case",
+   "Case",
    "equinix",
    "support"
   ]
@@ -6371,9 +6361,19 @@
  {
   "name": "support_downloadAttachment",
   "title": "Download an attachment by case ID and attachment ID",
-  "description": "This method downloads an attachment by case ID and attachment ID.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
+  "description": "Deprecated: this operation may be removed. Prefer a non-deprecated alternative where one exists.\n\nThis endpoint is deprecated. Please use the [Download Attachment](/api-catalog/attachmentsv1/#tag/Attachments/operation/getAttachedFile) endpoint to download attachments.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
   "tags": [
-   "Attachment",
+   "Case",
+   "deprecated",
+   "equinix",
+   "support"
+  ]
+ },
+ {
+  "name": "support_getCaseDetailsById",
+  "title": "Get Case Details",
+  "description": "Retrieves detailed information for a case using its case or order number.\nThe response includes the current status, contacts, notes, attachments, related products and other case-specific details.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
+  "tags": [
    "Case",
    "equinix",
    "support"
@@ -6382,20 +6382,40 @@
  {
   "name": "support_getEmailDetailsByCaseNumber",
   "title": "Get email details by email ID and case number",
-  "description": "This method retrieves email details by email ID and case number.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
+  "description": "Deprecated: this operation may be removed. Prefer a non-deprecated alternative where one exists.\n\nThis endpoint is deprecated. This method retrieves email details by email ID and case number.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
   "tags": [
    "Case",
-   "Email",
+   "deprecated",
    "equinix",
    "support"
   ]
  },
  {
-  "name": "support_getTicketDetails",
-  "title": "Get a trouble ticket by case / order number",
-  "description": "This method get a trouble ticket by case or order number.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
+  "name": "support_getTicketCodeRequestSchema",
+  "title": "Get Request Schema And Example By Ticket Code",
+  "description": "Retrieves the request payload schema and a sample request for the specified ticket code. The response defines the fields, required values, data types, and validation constraints applicable to creating a case with the selected ticket code.\n\nThe available fields, required fields, validation rules, and example values may vary depending on the ticket code. The sample request is illustrative and intended as a reference; it may differ for other ticket codes.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
   "tags": [
-   "Trouble Ticket / Case",
+   "Case",
+   "equinix",
+   "support"
+  ]
+ },
+ {
+  "name": "support_listTicketCodes",
+  "title": "Get Ticket Codes",
+  "description": "Retrieves the ticket codes available to the authenticated user, including their classification, description, lifecycle status, and deprecation information.\nUse the `categories` parameter to optionally filter codes by product category.\n\nThe response is paginated. Use the `limit` and `offset` query parameters to page through the results, or follow the `next` and `previous` links returned in the `pagination` object.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
+  "tags": [
+   "Case",
+   "equinix",
+   "support"
+  ]
+ },
+ {
+  "name": "support_modifyCaseById",
+  "title": "Modify Case",
+  "description": "Adds a note and optional attachments to an existing case.\nTo include attachments, first upload each file with the [Attachments File](/api-catalog/attachmentsv1/#tag/Attachments/operation/createAttachment) endpoint, then reference the returned values in the `attachments` array: `attachmentId` maps to `id` and `attachmentName` maps to `name`. Do not set the `purpose` query parameter on the upload request; it is not used for support cases.\nUse this operation to provide additional information, updates, or supporting details related to the case.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
+  "tags": [
+   "Case",
    "equinix",
    "support"
   ]
@@ -6403,19 +6423,20 @@
  {
   "name": "support_modifyTicketDetailsByCaseNumber",
   "title": "Modify a case by case number",
-  "description": "This method modify a case by case number.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
+  "description": "Deprecated: this operation may be removed. Prefer a non-deprecated alternative where one exists.\n\nThis endpoint is deprecated. To add or update details for a case, please use the [Modify Case](#tag/Case/operation/modifyCaseById) endpoint to add or update details to a case.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
   "tags": [
-   "Trouble Ticket / Case",
+   "Case",
+   "deprecated",
    "equinix",
    "support"
   ]
  },
  {
-  "name": "support_modifyTicketDetailsById",
-  "title": "Modify a ticket by ID",
-  "description": "This method adds a note to a ticket by ID.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
+  "name": "support_submitCase",
+  "title": "Create case",
+  "description": "Creates a new case using the specified ticket code and request details.\nTo ensure a valid request, first use GET /support/v2/tickets/codes to identify the\nappropriate ticket code, then use GET /support/v2/tickets/codes/{code}/schema\nto retrieve the fields, required values, data types, and validation rules applicable to\nthat ticket code.\n\nBuild the request payload based on the returned request payload schema and submit it using\nthis operation. The request schema is ticket code specific and should be treated as the\nsource of truth for the payload structure.\n\nPart of the Equinix Case Management API family (support). The API for the Case Management Service.",
   "tags": [
-   "Trouble Ticket / Case",
+   "Case",
    "equinix",
    "support"
   ]
